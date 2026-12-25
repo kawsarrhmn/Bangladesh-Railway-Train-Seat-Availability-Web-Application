@@ -128,8 +128,8 @@ function validateForm(event) {
     let isValid = true;
     const validations = [
         { id: 'session_token', errorId: 'token-error', message: 'Session token is required' },
-        { id: 'device_key', errorId: 'device-key-error', message: 'x-device-key is required' },
-        { id: 'device_id', errorId: 'device-id-error', message: 'x-device-id is required' },
+        { id: 'device_key', errorId: 'device-key-error', message: 'ssdk is required' },
+        { id: 'device_id', errorId: 'device-id-error', message: 'uudid is required' },
         { id: 'origin', errorId: 'origin-error', message: 'Origin Station is required' },
         { id: 'destination', errorId: 'destination-error', message: 'Destination Station is required' },
         { id: 'date', errorId: 'date-error', message: 'Date of Journey is required' }
@@ -246,6 +246,30 @@ function start404Countdown() {
         }, 1000);
     }
 }
+
+
+// Bookmarklet handoff: eticket session arrives in the URL fragment (#token=..&ssdk=..&uudid=..).
+// Fragments are never sent to the server in the page request; we clear it from the
+// address bar immediately, then POST the values same-origin to save them as cookies.
+(function () {
+    if (!window.location.hash || window.location.hash.indexOf('token=') === -1) return;
+    var params = new URLSearchParams(window.location.hash.slice(1));
+    var token = params.get('token'), ssdk = params.get('ssdk'), uudid = params.get('uudid');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (!token || !ssdk || !uudid) return;
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/save_session';
+    [['session_token', token], ['device_key', ssdk], ['device_id', uudid]].forEach(function (pair) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = pair[0];
+        input.value = pair[1];
+        form.appendChild(input);
+    });
+    document.body.appendChild(form);
+    form.submit();
+})();
 
 document.addEventListener('DOMContentLoaded', function () {
     Promise.all([loadStations(), loadBannerImage()]).then(() => {

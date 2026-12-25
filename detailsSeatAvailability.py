@@ -4,7 +4,7 @@ from colorama import Fore, init
 
 init(autoreset=True)
 
-API_BASE_URL = 'https://railspaapi.shohoz.com/v1.0'
+API_BASE_URL = 'https://railspaapi.shohoz.com/v1.0/web'
 SEAT_AVAILABILITY = {'AVAILABLE': 1, 'IN_PROCESS': 2}
 
 BANGLA_COACH_ORDER = [
@@ -14,10 +14,28 @@ BANGLA_COACH_ORDER = [
 COACH_INDEX = {coach: idx for idx, coach in enumerate(BANGLA_COACH_ORDER)}
 
 TOKEN = None
+DEVICE_KEY = None
+DEVICE_ID = None
 
-def set_token(token: str):
-    global TOKEN
+def set_token(token: str, device_key: str = None, device_id: str = None):
+    global TOKEN, DEVICE_KEY, DEVICE_ID
     TOKEN = token
+    DEVICE_KEY = device_key
+    DEVICE_ID = device_id
+
+def auth_headers():
+    headers = {
+        "Authorization": f"Bearer {TOKEN}",
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        "Origin": "https://eticket.railway.gov.bd",
+        "Referer": "https://eticket.railway.gov.bd/",
+    }
+    if DEVICE_ID:
+        headers["x-device-id"] = DEVICE_ID
+    if DEVICE_KEY:
+        headers["x-device-key"] = DEVICE_KEY
+    return headers
 
 def sort_seat_number(seat: str) -> tuple:
     parts = seat.split('-')
@@ -37,15 +55,15 @@ def sort_seat_number(seat: str) -> tuple:
     return (len(BANGLA_COACH_ORDER) + 1, seat, 0, '')
 
 def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[str], int, int, bool, dict]:
-    url = f"{API_BASE_URL}/app/bookings/seat-layout"
-    headers = {"Authorization": f"Bearer {TOKEN}"}
+    url = f"{API_BASE_URL}/bookings/seat-layout"
+    headers = auth_headers()
     params = {"trip_id": trip_id, "trip_route_id": trip_route_id}
     max_retries = 3
     retry_count = 0
 
     while retry_count < max_retries:
         try:
-            response = requests.get(url, headers=headers, params=params)
+            response = requests.get(url, headers=headers, params=params, timeout=30)
             if response.status_code >= 500:
                 retry_count += 1
                 if retry_count == max_retries:
@@ -86,24 +104,29 @@ def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[s
             return [], [], 0, 0, False, {}
 
 def fetch_train_details(config: Dict) -> List[Dict]:
-    url = f"{API_BASE_URL}/app/bookings/search-trips-v2"
-    headers = {"Authorization": f"Bearer {TOKEN}"}
+    url = f"{API_BASE_URL}/bookings/search-trips-v2"
+    headers = auth_headers()
     max_retries = 3
     retry_count = 0
 
     while retry_count < max_retries:
         try:
-            response = requests.get(url, params=config, headers=headers)
+            response = requests.get(url, params=config, headers=headers, timeout=30)
             if response.status_code >= 500:
                 retry_count += 1
                 if retry_count == max_retries:
                     raise Exception("We’re unable to connect to the Bangladesh Railway website right now. Please try again in a few minutes.")
                 continue
+            if response.status_code == 401:
+                raise Exception("Token expired or unauthorized")
             response.raise_for_status()
             train_data = response.json().get("data", {}).get("trains", [])
             return train_data
         except requests.RequestException as e:
-            return []
+            status_code = e.response.status_code if e.response is not None else None
+            if status_code == 401:
+                raise Exception("Token expired or unauthorized")
+            raise Exception(f"Bangladesh Railway API error ({status_code or 'network'}). Please try again in a few minutes.")
 
 def main(config: Dict) -> Dict:
     result = {}

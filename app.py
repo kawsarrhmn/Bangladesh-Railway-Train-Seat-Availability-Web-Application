@@ -4,10 +4,9 @@ from datetime import datetime, timedelta
 import requests, os, json, uuid, pytz, base64, re
 
 app = Flask(__name__)
-app.secret_key = "your_secret_key"
+app.secret_key = os.environ.get("SECRET_KEY", "train-seat-bd-change-me")
 
 RESULT_CACHE = {}
-TOKEN_API_URL = "https://railspaapi.shohoz.com/v1.0/app/auth/sign-in"
 STATION_NAME_MAPPING = {"Coxs Bazar": "Cox's Bazar"}
 
 with open('config.json', 'r', encoding='utf-8') as config_file:
@@ -35,30 +34,6 @@ with open('stations_en.json', 'r', encoding='utf-8') as stations_file:
 def filter_cloudflare_requests():
     if request.path.startswith('/cdn-cgi/'):
         return '', 404
-
-def fetch_token(phone_number, password):
-    payload = {"mobile_number": phone_number, "password": password}
-    max_retries = 3
-    retry_count = 0
-
-    while retry_count < max_retries:
-        try:
-            response = requests.post(TOKEN_API_URL, json=payload)
-            if response.status_code == 422:
-                raise Exception("Mobile Number or Password is incorrect.")
-            elif response.status_code >= 500:
-                retry_count += 1
-                if retry_count == max_retries:
-                    raise Exception("We're facing a problem with the Bangladesh Railway website. Please try again in a few minutes.")
-                continue
-            data = response.json()
-            token = data["data"]["token"]
-            return token
-        except requests.RequestException as e:
-            error_str = str(e)
-            if "NameResolutionError" in error_str or "Failed to resolve" in error_str:
-                raise Exception("We couldn't reach the Bangladesh Railway website. Please try again in a few minutes.")
-            raise Exception(f"Failed to fetch token: {error_str}")
 
 @app.after_request
 def add_cache_control_headers(response):
@@ -130,7 +105,6 @@ def check_seats():
         abort(404)
     try:
         form_values = {
-            'phone_number': request.form.get('phone_number', ''),
             'origin': request.form.get('origin', ''),
             'destination': request.form.get('destination', ''),
             'date': request.form.get('date', '')
@@ -141,32 +115,28 @@ def check_seats():
 
         session['form_values'] = form_values
 
-        token = request.cookies.get('token')
+        def clean_value(v):
+            v = (v or '').strip().strip('"').strip("'")
+            if v.lower().startswith('bearer '):
+                v = v[7:].strip()
+            return v
 
-        if not token:
-            phone_number = request.form.get('phone_number')
-            password = request.form.get('password')
+        token = clean_value(request.form.get('session_token')) or request.cookies.get('token')
+        device_key = clean_value(request.form.get('device_key')) or request.cookies.get('device_key')
+        device_id = clean_value(request.form.get('device_id')) or request.cookies.get('device_id')
 
-            if not phone_number or not password:
-                error = "Session expired. Please log in again."
-                session['error'] = error
-                return redirect(url_for('home'))
+        if not token or not device_key or not device_id:
+            session['error'] = "Paste all three values from eticket.railway.gov.bd: token, x-device-key and x-device-id. Password login no longer works because Bangladesh Railway now requires a captcha (Turnstile) for sign-in."
+            return redirect(url_for('home'))
 
-            try:
-                token = fetch_token(phone_number, password)
-            except Exception as e:
-                error = str(e)
-                session['error'] = error
-                return redirect(url_for('home'))
+        @after_this_request
+        def set_auth_cookies(response):
+            response.set_cookie('token', token, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+            response.set_cookie('device_key', device_key, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+            response.set_cookie('device_id', device_id, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+            return response
 
-            @after_this_request
-            def set_cookie(response):
-                response.set_cookie('token', token, httponly=True, secure=True, samesite='Lax')
-                return response
-
-            set_token(token)
-        else:
-            set_token(token)
+        set_token(token, device_key, device_id)
 
         raw_date = request.form['date']
         try:
@@ -263,8 +233,10 @@ def check_seats():
             @after_this_request
             def clear_cookie(response):
                 response.delete_cookie('token')
+                response.delete_cookie('device_key')
+                response.delete_cookie('device_id')
                 return response
-            error = "Authorization token expired. Please log in again."
+            error = "Session token expired or invalid. Log in again at eticket.railway.gov.bd and paste fresh token, x-device-key and x-device-id values."
         else:
             error = f"An unexpected error occurred: {error_msg}"
         session['error'] = error
@@ -346,6 +318,8 @@ def clear_token():
         abort(404)
     response = make_response(redirect(url_for('home')))
     response.delete_cookie('token')
+    response.delete_cookie('device_key')
+    response.delete_cookie('device_id')
     return response
 
 @app.errorhandler(404)

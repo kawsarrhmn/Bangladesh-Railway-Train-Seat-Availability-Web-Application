@@ -127,8 +127,9 @@ function swapStations() {
 function validateForm(event) {
     let isValid = true;
     const validations = [
-        { id: 'phone_number', errorId: 'phone-error', message: 'Mobile Number is required' },
-        { id: 'password', errorId: 'password-error', message: 'Password is required' },
+        { id: 'session_token', errorId: 'token-error', message: 'Session token is required' },
+        { id: 'device_key', errorId: 'device-key-error', message: 'x-device-key is required' },
+        { id: 'device_id', errorId: 'device-id-error', message: 'x-device-id is required' },
         { id: 'origin', errorId: 'origin-error', message: 'Origin Station is required' },
         { id: 'destination', errorId: 'destination-error', message: 'Destination Station is required' },
         { id: 'date', errorId: 'date-error', message: 'Date of Journey is required' }
@@ -149,49 +150,11 @@ function validateForm(event) {
         }
     });
 
-    const phoneField = document.getElementById('phone_number');
-    if (phoneField) {
-        const phoneValue = phoneField.value.trim();
-        const phoneError = document.getElementById('phone-error');
-        if (phoneValue === "") {
-            phoneError.textContent = "Mobile Number is required";
-            phoneError.style.display = "block";
-            phoneError.classList.remove('hide');
-            phoneError.classList.add('show');
-            isValid = false;
-        } else if (phoneValue.length !== 11) {
-            phoneError.textContent = "Mobile Number must be exactly 11 digits";
-            phoneError.style.display = "block";
-            phoneError.classList.remove('hide');
-            phoneError.classList.add('show');
-            isValid = false;
-        } else {
-            phoneError.classList.remove('show');
-            phoneError.classList.add('hide');
-        }
-    }
 
     if (isValid) showLoaderAndSubmit(event);
     else event.preventDefault();
 }
 
-function validateBangladeshPhoneNumber(input) {
-    input.value = input.value.replace(/[^0-9]/g, '');
-    if (input.value.length > 11) input.value = input.value.slice(0, 11);
-    const phoneError = document.getElementById('phone-error');
-    let errorMessage = "";
-    if (input.value.length > 0) {
-        if (input.value[0] !== '0' || input.value[1] !== '1') errorMessage = 'Invalid Mobile Number';
-        else if (input.value.length > 2 && (input.value[2] < '3' || input.value[2] > '9')) errorMessage = 'Invalid Mobile Number';
-    } else errorMessage = 'Mobile number is required';
-    if (errorMessage) {
-        phoneError.textContent = errorMessage;
-        phoneError.style.display = "block";
-        phoneError.style.animation = "fadeIn 0.5s";
-    } else {
-        phoneError.style.display = "none";
-    }
-}
 
 function filterDropdown(inputId, dropdownId) {
     if (suppressDropdown || !stationData) return;
@@ -291,7 +254,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
 
         const toggleIcon = document.querySelector(".toggle-password");
-        const passwordInput = document.getElementById("password");
+        const passwordInput = document.getElementById("session_token");
         if (toggleIcon && passwordInput) {
             toggleIcon.addEventListener("click", function () {
                 const isHidden = passwordInput.type === "password";
@@ -304,10 +267,6 @@ document.addEventListener('DOMContentLoaded', function () {
         const seatForm = document.getElementById("seatForm");
         if (seatForm) seatForm.addEventListener("submit", validateForm);
 
-        const phoneNumber = document.getElementById("phone_number");
-        if (phoneNumber) phoneNumber.addEventListener("input", function () {
-            validateBangladeshPhoneNumber(this);
-        });
 
         const origin = document.getElementById("origin");
         if (origin) {
@@ -333,8 +292,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const fields = [
-            { id: 'phone_number', errorId: 'phone-error' },
-            { id: 'password', errorId: 'password-error' },
+            { id: 'session_token', errorId: 'token-error' },
+            { id: 'device_key', errorId: 'device-key-error' },
+            { id: 'device_id', errorId: 'device-id-error' },
             { id: 'origin', errorId: 'origin-error' },
             { id: 'destination', errorId: 'destination-error' },
             { id: 'date', errorId: 'date-error' }

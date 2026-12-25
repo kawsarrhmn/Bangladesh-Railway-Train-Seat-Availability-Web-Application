@@ -57,16 +57,51 @@ def sort_seat_number(seat: str) -> tuple:
             return (coach_order, coach_fallback, 0, parts[1])
     return (len(BANGLA_COACH_ORDER) + 1, seat, 0, '')
 
+def _parse_seat_layout(data):
+    seat_layout = data.get("data", {}).get("seatLayout", [])
+    seats = [(seat["seat_number"], seat["seat_availability"], seat["ticket_type"])
+             for layout in seat_layout
+             for row in layout["layout"]
+             for seat in row]
+    available_seats = [num for num, avail, _ in seats if avail == SEAT_AVAILABILITY['AVAILABLE']]
+    booking_process_seats = [num for num, avail, ttype in seats
+                             if avail == SEAT_AVAILABILITY['IN_PROCESS'] and ttype in {1, 2, 3}]
+    return (sorted(available_seats, key=sort_seat_number),
+            sorted(booking_process_seats, key=sort_seat_number),
+            len(available_seats), len(booking_process_seats), False, {})
+
+def _error_message(response):
+    try:
+        error_data = response.json()
+    except Exception:
+        return ""
+    messages = error_data.get("error", {}).get("messages", [])
+    if isinstance(messages, list) and messages:
+        return str(messages[0])
+    if isinstance(messages, dict):
+        errors = messages.get("errors")
+        if isinstance(errors, dict) and errors:
+            first = next(iter(errors.values()))
+            return str(first[0] if isinstance(first, list) and first else first)
+        return messages.get("message", "") or ""
+    return ""
+
 def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[str], int, int, bool, dict]:
-    url = f"{API_BASE_URL}/bookings/seat-layout"
     headers = auth_headers()
     params = {"trip_id": trip_id, "trip_route_id": trip_route_id}
-    max_retries = 3
-    retry_count = 0
-
-    while retry_count < max_retries:
-        try:
-            response = requests.get(url, headers=headers, params=params, timeout=30)
+    # The web endpoint now demands a Turnstile cft_response (422 without it).
+    # The app endpoint historically did not, so fall back to it on 422.
+    urls = [f"{API_BASE_URL}/bookings/seat-layout",
+            "https://railspaapi.shohoz.com/v1.0/app/bookings/seat-layout"]
+    last_422_message = ""
+    for url in urls:
+        max_retries = 3
+        retry_count = 0
+        while retry_count < max_retries:
+            try:
+                response = requests.get(url, headers=headers, params=params, timeout=30)
+            except requests.RequestException:
+                return [], [], 0, 0, False, {}
             if response.status_code == 429:
                 retry_count += 1
                 if retry_count == max_retries:
@@ -76,41 +111,18 @@ def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[s
             if response.status_code >= 500:
                 retry_count += 1
                 if retry_count == max_retries:
-                    raise Exception("We’re unable to connect to the Bangladesh Railway website right now. Please try again in a few minutes.")
+                    raise Exception("We\u2019re unable to connect to the Bangladesh Railway website right now. Please try again in a few minutes.")
                 continue
-            response.raise_for_status()
-            data = response.json()
-            seat_layout = data.get("data", {}).get("seatLayout", [])
-
-            seats = [(seat["seat_number"], seat["seat_availability"], seat["ticket_type"])
-                     for layout in seat_layout
-                     for row in layout["layout"]
-                     for seat in row]
-
-            available_seats = [num for num, avail, _ in seats if avail == SEAT_AVAILABILITY['AVAILABLE']]
-            booking_process_seats = [num for num, avail, ttype in seats 
-                                    if avail == SEAT_AVAILABILITY['IN_PROCESS'] and ttype in {1, 2, 3}]
-
-            available_seats_sorted = sorted(available_seats, key=sort_seat_number)
-            booking_process_seats_sorted = sorted(booking_process_seats, key=sort_seat_number)
-
-            return (available_seats_sorted, booking_process_seats_sorted, len(available_seats), len(booking_process_seats), False, {})
-
-        except requests.RequestException as e:
-            status_code = e.response.status_code if e.response is not None else None
-            if status_code == 401:
+            if response.status_code == 401:
                 raise Exception("Token expired or unauthorized")
-            if status_code == 422:
-                error_data = e.response.json()
-                error_messages = error_data.get("error", {}).get("messages", [])
-                error_dict = {"is_422": True}
-                if isinstance(error_messages, list) and error_messages:
-                    error_dict["message"] = error_messages[0]
-                elif isinstance(error_messages, dict):
-                    error_dict["message"] = error_messages.get("message", "")
-                    error_dict["errorKey"] = error_messages.get("errorKey", "")
-                return [], [], 0, 0, True, error_dict
-            return [], [], 0, 0, False, {}
+            if response.status_code == 422:
+                last_422_message = _error_message(response) or last_422_message
+                break  # try next endpoint
+            if response.status_code != 200:
+                last_422_message = _error_message(response) or f"Railway API error ({response.status_code})"
+                break
+            return _parse_seat_layout(response.json())
+    return [], [], 0, 0, True, {"is_422": True, "message": last_422_message}
 
 def fetch_train_details(config: Dict) -> List[Dict]:
     url = f"{API_BASE_URL}/bookings/search-trips-v2"

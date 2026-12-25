@@ -56,6 +56,7 @@ def home():
         return maintenance_response
 
     error = session.pop('error', None)
+    notice = session.pop('notice', None)
     form_values = session.pop('form_values', None)
 
     if form_values and form_values.get('date'):
@@ -81,6 +82,7 @@ def home():
         'index.html',
         token=token,
         error=error,
+        notice=notice,
         form_values=form_values,
         show_disclaimer=show_disclaimer,
         min_date=min_date.strftime('%Y-%m-%d'),
@@ -94,6 +96,27 @@ def home():
         styles_css=STYLES_CSS_CONTENT,
         script_js=SCRIPT_JS_CONTENT
     )
+
+
+@app.route('/save_session', methods=['POST'])
+def save_session():
+    def clean_value(v):
+        v = (v or '').strip().strip('"').strip("'")
+        if v.lower().startswith('bearer '):
+            v = v[7:].strip()
+        return v
+    token = clean_value(request.form.get('session_token'))
+    device_key = clean_value(request.form.get('device_key'))
+    device_id = clean_value(request.form.get('device_id'))
+    if not token or not device_key or not device_id:
+        session['error'] = "Could not save session: token, ssdk and uudid are all required. Log in at eticket.railway.gov.bd first, then click the bookmarklet again."
+        return redirect(url_for('home'))
+    session['notice'] = "Session saved. Now choose origin, destination and date to check seats."
+    response = make_response(redirect(url_for('home')))
+    response.set_cookie('token', token, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+    response.set_cookie('device_key', device_key, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+    response.set_cookie('device_id', device_id, httponly=True, secure=True, samesite='Lax', max_age=7*24*3600)
+    return response
 
 @app.route('/check_seats', methods=['GET', 'POST'])
 def check_seats():
@@ -126,7 +149,7 @@ def check_seats():
         device_id = clean_value(request.form.get('device_id')) or request.cookies.get('device_id')
 
         if not token or not device_key or not device_id:
-            session['error'] = "Paste all three values from eticket.railway.gov.bd: token, x-device-key and x-device-id. Password login no longer works because Bangladesh Railway now requires a captcha (Turnstile) for sign-in."
+            session['error'] = "Paste all three values from eticket.railway.gov.bd local storage: token, ssdk and uudid (or use the bookmarklet on the home page). Password login no longer works because Bangladesh Railway now requires a captcha (Turnstile) for sign-in."
             return redirect(url_for('home'))
 
         @after_this_request
@@ -236,7 +259,7 @@ def check_seats():
                 response.delete_cookie('device_key')
                 response.delete_cookie('device_id')
                 return response
-            error = "Session token expired or invalid. Log in again at eticket.railway.gov.bd and paste fresh token, x-device-key and x-device-id values."
+            error = "Session token expired or invalid. Log in again at eticket.railway.gov.bd and send a fresh session with the bookmarklet, or paste fresh token, ssdk and uudid values."
         else:
             error = f"An unexpected error occurred: {error_msg}"
         session['error'] = error

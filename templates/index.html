@@ -70,6 +70,12 @@
         </form>
         {% endif %}
 
+        {% if notice %}
+        <div class="error animated-fade-in" style="background:#e6f4ea;color:#137333;border-color:#137333">
+            <i class="fas fa-check-circle error-icon"></i> {{ notice }}
+        </div>
+        {% endif %}
+
         {% if error %}
         <div class="error animated-fade-in">
             <i class="fas fa-exclamation-circle error-icon"></i> {{ error }}
@@ -80,14 +86,17 @@
             {% if not token %}
             <div class="form-row">
                 <div class="form-group">
-                    <p style="margin:0 0 8px;line-height:1.5">
-                        <strong>Session-token login</strong> (password login no longer works — Bangladesh Railway
-                        now requires a captcha for sign-in):<br>
-                        1. Log in at <a href="https://eticket.railway.gov.bd/" target="_blank" rel="noopener">eticket.railway.gov.bd</a><br>
-                        2. Press <strong>F12</strong> &rarr; <strong>Application</strong> &rarr; <strong>Local Storage</strong>
-                        &rarr; <strong>https://eticket.railway.gov.bd</strong><br>
-                        3. Copy the values of <strong>token</strong>, <strong>x-device-key</strong> and
-                        <strong>x-device-id</strong> and paste them below.
+<p style="margin:0 0 8px;line-height:1.6">
+                        <strong>Easiest way (one click, no copying):</strong><br>
+                        1. Drag this link to your bookmarks bar:
+                        <a href="javascript:(function(){var t=localStorage.getItem('token'),s=localStorage.getItem('ssdk'),u=localStorage.getItem('uudid');if(!t||!s||!u){alert('Log in at eticket.railway.gov.bd first, then click this bookmark again.');return;}location.href='https://train-seat-bd.onrender.com/#token='+encodeURIComponent(t)+'&ssdk='+encodeURIComponent(s)+'&uudid='+encodeURIComponent(u);})()" style="font-weight:bold">Send session to Train Seat BD</a><br>
+                        2. Log in at <a href="https://eticket.railway.gov.bd/" target="_blank" rel="noopener">eticket.railway.gov.bd</a><br>
+                        3. Click the bookmark — you will land back here with your session saved.<br><br>
+                        <strong>Manual way:</strong> on eticket.railway.gov.bd press <strong>F12</strong> &rarr;
+                        <strong>Application</strong> &rarr; <strong>Local Storage</strong> &rarr;
+                        <strong>https://eticket.railway.gov.bd</strong>, then copy the values of
+                        <strong>token</strong>, <strong>ssdk</strong> and <strong>uudid</strong> into the boxes below.
+                        (Password login no longer works — Bangladesh Railway now requires a captcha for sign-in.)
                     </p>
                 </div>
             </div>
@@ -103,24 +112,24 @@
                     <span class="error-message" id="token-error">Session token is required</span>
                 </div>
                 <div class="form-group">
-                    <label for="device_key">Device Key (x-device-key):</label>
+                    <label for="device_key">Device Key (ssdk):</label>
                     <div class="input-with-icon">
                         <i class="fas fa-lock input-icon"></i>
                         <input type="text" id="device_key" name="device_key"
-                            placeholder="Paste x-device-key" autocomplete="off">
+                            placeholder="Paste ssdk value" autocomplete="off">
                     </div>
-                    <span class="error-message" id="device-key-error">x-device-key is required</span>
+                    <span class="error-message" id="device-key-error">ssdk is required</span>
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
-                    <label for="device_id">Device ID (x-device-id):</label>
+                    <label for="device_id">Device ID (uudid):</label>
                     <div class="input-with-icon">
                         <i class="fas fa-fingerprint input-icon"></i>
                         <input type="text" id="device_id" name="device_id"
-                            placeholder="Paste x-device-id" autocomplete="off">
+                            placeholder="Paste uudid value" autocomplete="off">
                     </div>
-                    <span class="error-message" id="device-id-error">x-device-id is required</span>
+                    <span class="error-message" id="device-id-error">uudid is required</span>
                 </div>
             </div>
             {% endif %}
@@ -193,7 +202,7 @@
         {% if show_disclaimer %}
         <p class="note">
             <span class="note-bold highlight">Disclaimer:</span> This site never asks for your Bangladesh Railway
-            password. Your pasted session token, x-device-key and x-device-id are used only to fetch seat
+            password. Your session token, ssdk and uudid are used only to fetch seat
             availability from Bangladesh Railway, and are saved in your browser's cookies (httpOnly) so you do not
             have to paste them every time. Use the Delete Auth Token button to remove them. When the session
             expires, log in again at eticket.railway.gov.bd and paste fresh values.

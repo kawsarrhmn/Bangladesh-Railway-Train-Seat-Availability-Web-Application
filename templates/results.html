@@ -44,7 +44,7 @@
         </a>
 
         <p class="note result-disclaimer">
-            <span class="note-bold highlight">Note:</span> Seat availability info may change frequently as this website does not collect the seat info and dynamically updates it every time. To get the latest info, please make a search again.
+            <span class="note-bold highlight">Note:</span> Seat availability info may change frequently. Train list is cached for 2 minutes; seat layouts load when you tap a class.
         </p>
 
         {% if result %}
@@ -67,78 +67,18 @@
                     </span>
                 </p>
             </div>
-            {% if details['all_seats_422'] %}
-            <div class="error-badge">
-                <i class="fas fa-exclamation-circle"></i> 
-                {{ details['seat_data'][0]['error_message'] }}
-            </div>
-            {% else %}
-            {% set has_no_seats = details['seat_data']|selectattr('is_422')|list|length > 0 or details['seat_data']|selectattr('available_count', 'equalto', 0)|selectattr('booking_process_count', 'equalto', 0)|list|length > 0 %}
-            {% if has_no_seats %}
-            <div class="seat-status-wrapper">
-                {% for seat_type in details['seat_data'] %}
-                {% if seat_type['is_422'] %}
-                <div class="no-seats">
-                    <i class="fas fa-exclamation-circle"></i> 
-                    {{ seat_type['error_message'] }}
-                </div>
-                {% elif seat_type['available_count'] == 0 and seat_type['booking_process_count'] == 0 %}
-                <div class="no-seats">
-                    <i class="fas fa-exclamation-circle"></i> No seat details available for seat type: {{ seat_type['type'] }}
-                </div>
-                {% endif %}
-                {% endfor %}
-            </div>
-            {% endif %}
+            <p class="note">Tap a class to load its seats. Seats are fetched one class at a time so Railway does not rate-limit the site.</p>
             {% for seat_type in details['seat_data'] %}
-            {% if not seat_type['is_422'] and (seat_type['available_count'] > 0 or seat_type['booking_process_count'] > 0) %}
-            <h3><i class="fas fa-chair"></i> Seat Type: {{ seat_type['type'] }}</h3>
-            <p>
-                <span class="status status-available">
-                    <i class="fas fa-check-circle"></i> Available: {{ seat_type['available_count'] }}
-                    {{ 'ticket' if seat_type['available_count'] <= 1 else 'tickets' }}
-                </span>
-                <span class="status status-in-process">
-                    <i class="fas fa-spinner"></i> In Booking: {{ seat_type['booking_process_count'] }}
-                    {{ 'ticket' if seat_type['booking_process_count'] <= 1 else 'tickets' }}
-                </span>
-            </p>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Status</th>
-                        <th>Coach (Ticket Count)</th>
-                        <th>Seat Numbers</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for coach, group in seat_type['grouped_seats'].items() %}
-                    <tr>
-                        <td>
-                            <span class="status status-available">
-                                <i class="fas fa-check-circle"></i> Available
-                            </span>
-                        </td>
-                        <td>{{ coach }} ({{ group['count'] }} {{ 'ticket' if group['count'] <= 1 else 'tickets' }})</td>
-                        <td>{{ ', '.join(group['seats']) }}</td>
-                    </tr>
-                    {% endfor %}
-                    {% for coach, group in seat_type['grouped_booking_process'].items() %}
-                    <tr>
-                        <td>
-                            <span class="status status-in-process">
-                                <i class="fas fa-spinner"></i> In Booking
-                            </span>
-                        </td>
-                        <td>{{ coach }} ({{ group['count'] }} {{ 'ticket' if group['count'] <= 1 else 'tickets' }})</td>
-                        <td>{{ ', '.join(group['seats']) }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            {% endif %}
+            <div class="seat-type-block">
+                <h3><i class="fas fa-chair"></i> Seat Type: {{ seat_type['type'] }}{% if seat_type['fare'] %} &mdash; Fare: {{ seat_type['fare'] }}{% endif %}</h3>
+                <button type="button" class="btn-primary load-seats-btn"
+                        data-trip-id="{{ seat_type['trip_id'] }}"
+                        data-trip-route-id="{{ seat_type['trip_route_id'] }}">
+                    Load seats for {{ seat_type['type'] }}
+                </button>
+                <div class="seat-layout-result"></div>
+            </div>
             {% endfor %}
-            {% endif %}
         </div>
         {% endfor %}
         {% else %}
@@ -162,6 +102,47 @@
         <i class="fas fa-arrow-up"></i>
     </button>
     
+
+        <script>
+            document.querySelectorAll('.load-seats-btn').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var box = btn.parentElement.querySelector('.seat-layout-result');
+                    btn.disabled = true;
+                    btn.textContent = 'Loading seats...';
+                    var url = '/seat_layout?trip_id=' + encodeURIComponent(btn.dataset.tripId) +
+                              '&trip_route_id=' + encodeURIComponent(btn.dataset.tripRouteId);
+                    fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+                        if (data.error) {
+                            box.innerHTML = '<div class="no-seats">' + data.error + '</div>';
+                            btn.disabled = false;
+                            btn.textContent = 'Try again';
+                            return;
+                        }
+                        btn.style.display = 'none';
+                        var html = '<p><span class="status status-available">Available: ' + data.available_count + '</span> ' +
+                                   '<span class="status status-in-process">In Booking: ' + data.booking_process_count + '</span></p>';
+                        function table(groups, label) {
+                            var rows = '';
+                            Object.keys(groups).forEach(function (coach) {
+                                rows += '<tr><td>' + label + '</td><td>' + coach + ' (' + groups[coach].count + ')</td><td>' + groups[coach].seats.join(', ') + '</td></tr>';
+                            });
+                            return rows;
+                        }
+                        var rows = table(data.grouped_seats, 'Available') + table(data.grouped_booking_process, 'In Booking');
+                        if (rows) {
+                            html += '<table><thead><tr><th>Status</th><th>Coach (Ticket Count)</th><th>Seat Numbers</th></tr></thead><tbody>' + rows + '</tbody></table>';
+                        } else {
+                            html += '<div class="no-seats">No seats available in this class.</div>';
+                        }
+                        box.innerHTML = html;
+                    }).catch(function () {
+                        box.innerHTML = '<div class="no-seats">Could not load seats. Please try again.</div>';
+                        btn.disabled = false;
+                        btn.textContent = 'Try again';
+                    });
+                });
+            });
+        </script>
     <script>{{ script_js | safe }}</script>
 </body>
 

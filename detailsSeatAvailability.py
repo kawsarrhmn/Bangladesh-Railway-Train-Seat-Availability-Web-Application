@@ -1,5 +1,5 @@
 from typing import Dict, List, Tuple
-import requests
+import requests, time
 from colorama import Fore, init
 
 init(autoreset=True)
@@ -64,6 +64,12 @@ def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[s
     while retry_count < max_retries:
         try:
             response = requests.get(url, headers=headers, params=params, timeout=30)
+            if response.status_code == 429:
+                retry_count += 1
+                if retry_count == max_retries:
+                    raise Exception("Bangladesh Railway API rate limit (429). Please wait a few minutes and try again.")
+                time.sleep(3 * retry_count)
+                continue
             if response.status_code >= 500:
                 retry_count += 1
                 if retry_count == max_retries:
@@ -106,12 +112,18 @@ def get_seat_layout(trip_id: str, trip_route_id: str) -> Tuple[List[str], List[s
 def fetch_train_details(config: Dict) -> List[Dict]:
     url = f"{API_BASE_URL}/bookings/search-trips-v2"
     headers = auth_headers()
-    max_retries = 3
+    max_retries = 4
     retry_count = 0
 
     while retry_count < max_retries:
         try:
             response = requests.get(url, params=config, headers=headers, timeout=30)
+            if response.status_code == 429:
+                retry_count += 1
+                if retry_count == max_retries:
+                    raise Exception("Bangladesh Railway API rate limit (429). Please wait a few minutes and try again.")
+                time.sleep(3 * retry_count)
+                continue
             if response.status_code >= 500:
                 retry_count += 1
                 if retry_count == max_retries:
@@ -139,6 +151,7 @@ def main(config: Dict) -> Dict:
     for train in train_data:
         seat_data = []
         for seat_type in train["seat_types"]:
+            time.sleep(0.35)
             available_seats, booking_process_seats, available_count, booking_process_count, is_422, error_info = get_seat_layout(
                 seat_type["trip_id"], seat_type["trip_route_id"]
             )

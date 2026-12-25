@@ -1,5 +1,5 @@
 from typing import Dict, List, Tuple
-import requests, time
+import requests, time, copy
 from colorama import Fore, init
 
 init(autoreset=True)
@@ -12,6 +12,9 @@ BANGLA_COACH_ORDER = [
     "TA", "THA", "DA", "DHA", "TO", "THO", "DOA", "DANT", "XTR1", "XTR2", "XTR3", "XTR4", "XTR5", "SLR"
 ]
 COACH_INDEX = {coach: idx for idx, coach in enumerate(BANGLA_COACH_ORDER)}
+
+SEARCH_CACHE = {}
+SEARCH_CACHE_TTL = 120
 
 TOKEN = None
 DEVICE_KEY = None
@@ -141,44 +144,39 @@ def fetch_train_details(config: Dict) -> List[Dict]:
             raise Exception(f"Bangladesh Railway API error ({status_code or 'network'}). Please try again in a few minutes.")
 
 def main(config: Dict) -> Dict:
-    result = {}
-    train_data = fetch_train_details(config)
-    all_failed_with_422 = True
+    """One search-trips call only. Seat layouts are fetched lazily, one
+    train/class at a time, when the user asks - fetching every class of
+    every train up front bursts dozens of API calls and trips Railway's
+    429 rate limit."""
+    cache_key = (config.get('from_city'), config.get('to_city'), config.get('date_of_journey'))
+    cached = SEARCH_CACHE.get(cache_key)
+    if cached and time.time() - cached[0] < SEARCH_CACHE_TTL:
+        return copy.deepcopy(cached[1])
 
+    train_data = fetch_train_details(config)
     if not train_data:
         return {"error": "No trains found for the given criteria."}
 
+    result = {}
     for train in train_data:
         seat_data = []
-        for seat_type in train["seat_types"]:
-            time.sleep(0.35)
-            available_seats, booking_process_seats, available_count, booking_process_count, is_422, error_info = get_seat_layout(
-                seat_type["trip_id"], seat_type["trip_route_id"]
-            )
-
-            seat_info = {
-                "type": seat_type["type"],
-                "available_count": available_count,
-                "booking_process_count": booking_process_count,
-                "available_seats": available_seats,
-                "booking_process_seats": booking_process_seats,
-                "is_422": is_422
-            }
-            if is_422 and error_info:
-                seat_info["error_info"] = error_info
-
-            seat_data.append(seat_info)
-
-            if not is_422:
-                all_failed_with_422 = False
-
+        for seat_type in train.get("seat_types", []):
+            seat_data.append({
+                "type": seat_type.get("type"),
+                "trip_id": seat_type.get("trip_id"),
+                "trip_route_id": seat_type.get("trip_route_id"),
+                "fare": seat_type.get("fare") or seat_type.get("total_fare"),
+                "available_count": None,
+                "booking_process_count": None,
+                "available_seats": [],
+                "booking_process_seats": [],
+                "is_422": False,
+            })
         result[train['trip_number']] = {
             "departure_time": train['departure_date_time'],
             "arrival_time": train['arrival_date_time'],
             "seat_data": seat_data
         }
 
-    if all_failed_with_422 and train_data:
-        return {"error": "422 error occurred for all trains", "details": result}
-
+    SEARCH_CACHE[cache_key] = (time.time(), copy.deepcopy(result))
     return result

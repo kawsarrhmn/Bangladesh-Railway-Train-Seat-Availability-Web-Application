@@ -1,12 +1,14 @@
-from flask import Flask, render_template, request, redirect, url_for, make_response, abort, session, after_this_request
-from detailsSeatAvailability import main as detailsSeatAvailability, set_token
+from flask import Flask, render_template, request, redirect, url_for, make_response, abort, session, after_this_request, jsonify
+from detailsSeatAvailability import main as detailsSeatAvailability, set_token, get_seat_layout
 from datetime import datetime, timedelta
-import requests, os, json, uuid, pytz, base64, re
+import requests, os, json, uuid, pytz, base64, re, time
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "train-seat-bd-change-me")
 
 RESULT_CACHE = {}
+SEAT_CACHE = {}
+SEAT_CACHE_TTL = 120
 STATION_NAME_MAPPING = {"Coxs Bazar": "Cox's Bazar"}
 
 with open('config.json', 'r', encoding='utf-8') as config_file:
@@ -330,6 +332,43 @@ def show_results():
         script_js=SCRIPT_JS_CONTENT,
         banner_image=banner_image
     )
+
+@app.route('/seat_layout')
+def seat_layout():
+    """Fetch seat layout for ONE train/class on demand (lazy loading keeps
+    API calls low and avoids Railway's 429 rate limit)."""
+    token = request.cookies.get('token')
+    device_key = request.cookies.get('device_key')
+    device_id = request.cookies.get('device_id')
+    if not token or not device_key or not device_id:
+        return jsonify({"error": "Session expired. Log in at eticket.railway.gov.bd and send a fresh session."}), 401
+    trip_id = request.args.get('trip_id', '')
+    trip_route_id = request.args.get('trip_route_id', '')
+    if not trip_id or not trip_route_id:
+        return jsonify({"error": "Missing trip details."}), 400
+    cache_key = (trip_id, trip_route_id)
+    cached = SEAT_CACHE.get(cache_key)
+    if cached and time.time() - cached[0] < SEAT_CACHE_TTL:
+        return jsonify(cached[1])
+    set_token(token, device_key, device_id)
+    try:
+        available, in_process, avail_count, proc_count, is_422, error_info = get_seat_layout(trip_id, trip_route_id)
+    except Exception as e:
+        msg = str(e)
+        if "Token expired" in msg or "unauthorized" in msg.lower():
+            return jsonify({"error": "Session token expired or invalid. Send a fresh session from eticket.railway.gov.bd."}), 401
+        return jsonify({"error": msg}), 502
+    if is_422:
+        message = (error_info or {}).get("message") or "Seat info is not available for this train/class right now."
+        return jsonify({"error": message}), 422
+    payload = {
+        "available_count": avail_count,
+        "booking_process_count": proc_count,
+        "grouped_seats": group_by_prefix(available),
+        "grouped_booking_process": group_by_prefix(in_process),
+    }
+    SEAT_CACHE[cache_key] = (time.time(), payload)
+    return jsonify(payload)
 
 @app.route('/clear_token', methods=['GET', 'POST'])
 def clear_token():
